@@ -106,11 +106,16 @@ abstract class PaymentLoadSupport {
                         @Override
                         public boolean match(MetadataReader reader, MetadataReaderFactory factory) {
 
-                            return reader.getAnnotationMetadata().isAnnotated(TestComponent.class.getName());
+                            // Measure registration only. Never submit load-test payments to Stripe.
+                            return reader.getAnnotationMetadata().isAnnotated(TestComponent.class.getName())
+                                || reader.getClassMetadata().getClassName().equals("com.example.payment.worker.PaymentPoller");
                         }
                     }))
                 .run(
                     "--server.port=0",
+                    "--stripe.secret-key=sk_test_load_fixture",
+                    "--stripe.webhook-secret=whsec_load_fixture",
+                    "--payment.registration.max-new-operations-per-minute-per-owner=1000",
                     "--spring.datasource.url=" + postgres.getJdbcUrl(),
                     "--spring.datasource.username=" + postgres.getUsername(),
                     "--spring.datasource.password=" + postgres.getPassword(),

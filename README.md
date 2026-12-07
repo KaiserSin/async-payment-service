@@ -1,6 +1,8 @@
 # Async Payment Service
 
-A Spring Boot service that processes card payments in Stripe test mode. The order service sends a payment through Kafka. The payment owner can then check its status through the REST API.
+A Java 21 and Spring Boot service that consumes payment commands from Kafka, records them in PostgreSQL and processes them in Stripe test mode. It handles duplicate commands, checks delayed webhook results against Stripe and exposes payment status through a REST API.
+
+[Load test results](#registration-load-test) · [Run locally](#try-one-payment) · [HTTP API](#http-api)
 
 ## How a payment works
 
@@ -104,6 +106,33 @@ For a GET by ID, the controller calls `PaymentQueryService`. It reads the paymen
 Use HTTP Basic for customer requests. A user can read and retry their own payments. An admin can read and retry any payment. Only the owner can change the card. For either customer POST, send the CSRF token and its session cookie with the same credentials. A `409` means the payment cannot accept that change now.
 
 Swagger UI is at `/swagger-ui/index.html`. The OpenAPI JSON is at `/v3/api-docs`. Both require an admin account outside the `prod` profile. Compose uses `prod` by default, which disables both. For local API docs, set `SPRING_PROFILES_ACTIVE=local` in `.env` and run `docker compose up -d` again.
+
+## Registration load test
+
+The service registered **4,800 of 4,800 commands** over 10 minutes at an offered rate of 8 commands/s. All three Kafka partitions caught up and the dead-letter topic stayed empty.
+
+| Metric | Observed |
+| --- | ---: |
+| Kafka acknowledgements | 4,800 |
+| Registration throughput | 7.998 commands/s |
+| Time from producer send to first PostgreSQL observation, p95 | 367.0 ms |
+| Largest sampled gap between sent and observed commands | 3 |
+| Payment status GET latency, p95 | 91.3 ms |
+| Successful status reads | 1,682 / 1,682 |
+
+The [test](src/test/java/com/example/payment/load/PaymentQueueTest.java) polls PostgreSQL with a 250 ms interval, so the registration measurement includes polling delay. It reads the same payment through the three instances in rotation. The test measures registration at a fixed rate. Stripe processing and webhook delivery are outside its scope. Maximum throughput remains unmeasured.
+
+**Test environment on 7 December 2026**
+
+- Apple M4 running JDK 21.0.9 with three Spring application contexts in one JVM.
+- PostgreSQL 16 Alpine and Confluent Kafka 7.5.16 on Docker Desktop (10 CPUs, 7.6 GiB). Other local tests shared the host during part of the run.
+- One test user with a limit of 1,000 new operations per minute. The application default remains 10. The test disables the payment poller and checks that each payment stays `NOT_SUBMITTED` with zero attempts.
+
+**Reproduce** with Java 21 and Docker. Testcontainers starts Kafka and PostgreSQL. No Stripe credentials are needed.
+
+```sh
+./mvnw -Dload.tests=true -Dload.performance=true -Dtest=PaymentQueueTest#keepsUpForTenMinutes test
+```
 
 ## Run and check
 

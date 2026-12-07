@@ -48,6 +48,7 @@ class PaymentQueueTest extends PaymentLoadSupport {
         startInstances(3);
         List<Double> restTimes = new ArrayList<>();
         AtomicInteger requestNumber = new AtomicInteger();
+        AtomicInteger peakBacklog = new AtomicInteger();
         AtomicReference<Long> paymentId = new AtomicReference<>();
         AtomicReference<PaymentLoadResult> latest = new AtomicReference<>();
         CompletableFuture<Void> sending = client.sendAtRate(expected, 8, 1000);
@@ -58,7 +59,8 @@ class PaymentQueueTest extends PaymentLoadSupport {
                 PaymentLoadResult result = client.sample();
                 latest.set(result);
 
-                assertThat(result.sent() - result.registered()).isLessThanOrEqualTo(24);
+                peakBacklog.accumulateAndGet(result.sent() - result.registered(), Math::max);
+                assertThat(peakBacklog.get()).isLessThanOrEqualTo(24);
                 if (paymentId.get() == null) {
                     paymentId.set(jdbc.queryForObject("SELECT MIN(id) FROM payments", Long.class));
                 }
@@ -85,6 +87,8 @@ class PaymentQueueTest extends PaymentLoadSupport {
         assertThat(restTimes).isNotEmpty();
         assertThat(restP95).isLessThanOrEqualTo(500);
         assertRegistered(expected);
-        System.out.println("Steady load: " + result + ", REST p95=" + restP95 + " ms");
+        System.out.println("Steady load: " + result
+            + ", peak sampled backlog=" + peakBacklog.get()
+            + ", GET requests=" + restTimes.size() + ", REST p95=" + restP95 + " ms");
     }
 }
