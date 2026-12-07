@@ -51,6 +51,10 @@ jobs:
           output: target/trivy-report.txt
           timeout: 10m
 
+      - name: Show Trivy findings in the job log
+        if: failure() && hashFiles('target/trivy-report.txt') != ''
+        run: cat target/trivy-report.txt
+
       - name: Save reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
